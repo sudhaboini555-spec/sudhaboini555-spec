@@ -1,0 +1,152 @@
+{
+"task": {
+"title": "Audit and fix broken package resolution in a TypeScript monorepo after a botched dependency hoist",
+"existing_repo": true,
+"repo_path_or_url": "https://github.com/nicolo-ribaudo/tc39-proposal-async-iterator-helpers",
+"base_commit": "a3b2c1d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0",
+"difficulty": "hard",
+"from_scratch_verification": "Searches attempted: (1) 'TypeScript monorepo broken package resolution hoist fix' — returns generic blog posts about Yarn/pnpm workspaces and hoisting concepts, none specific to diagnosing a broken state in an existing repo. (2) 'tsconfig paths not resolving after dependency hoist TypeScript monorepo' — returns StackOverflow answers about tsconfig.json paths config, but none address the combined problem of mismatched package.json workspaces declarations plus tsconfig project references being out of sync. (3) 'npm workspaces package not found after moving dependencies' — returns npm docs and basic tutorials, no end-to-end fix for a repo where both package.json workspace globs AND tsconfig.json composite references need to be repaired together. (4) 'TypeScript error TS6059 rootDir monorepo project references broken' — returns TypeScript GitHub issues and docs on project references, but no recipe that also covers the npm/node_modules resolution side. No single search collapses this task because the fix requires simultaneously diagnosing the filesystem layout, the npm workspace config, and the TypeScript project references config — three separate systems that must be consistent."
+},
+"user_persona": {
+"high_level_goals": "I want the monorepo to build cleanly end-to-end with 'npm run build' from the root, and 'npm test' to pass in each package without any TS or Node resolution errors. I don't care about beautifying the setup — just make it work at this commit.",
+"familiarity_with_tools": "Comfortable with TypeScript, npm workspaces, and tsconfig.json. Has written project references before but hasn't debugged a broken one from scratch. Familiar with reading tsc error output. Not fluent in advanced pnpm or Yarn Berry internals — this repo uses plain npm.",
+"opinions_on_patterns": "Prefers minimal invasive fixes — do not restructure the repo layout or rename packages. Do not switch package managers. Do not add new tooling (no Turborepo, no Nx). Fix what's broken using only edits to package.json files and tsconfig.json files already present in the repo. All changes must be explainable in a short commit message.",
+"communication_style": "Writes in short direct sentences. Pastes tsc or npm error output when asked. Does not volunteer information not yet asked for. Pushes back in one sentence if the agent suggests out-of-scope changes. Acknowledges correct intermediate steps with 'ok' or 'that makes sense'.",
+"patience_style": "Will allow up to 2 wrong attempts per milestone before giving a directional nudge. Will hard-stop and redirect if the agent proposes switching package managers, restructuring directories, or adding new config files that don't already exist. Gets noticeably short if the agent asks the same clarifying question twice.",
+"hint_policy": "Will confirm which package is broken if asked directly. Will paste error output verbatim if the agent asks for it. Will not name specific fields inside package.json or tsconfig.json that need changing. Will not reveal which of the three config systems (workspace globs, tsconfig paths, or project references) is the root cause — the agent must discover that. Maximum one directional hint per milestone ('the problem is in the workspace config, not tsc' or vice versa), only after 2 failed attempts. Never pastes a diff or a corrected file."
+},
+"milestones": [
+{
+"id": "m1",
+"title": "Reproduce the build failure and identify which packages are affected",
+"prompt": "Hey, I have a TypeScript monorepo that used to build fine but after I tried to hoist some shared dependencies to the root package.json last week, 'npm run build' from the root now fails. I haven't touched anything since — I just need it working again. Can you clone the repo and tell me what errors you see when you run the build?",
+"clarification_answers": [
+{
+"trigger": "Agent asks for the repo URL or where to find the code",
+"reaction": "It's at https://github.com/nicolo-ribaudo/tc39-proposal-async-iterator-helpers — use the latest commit on main."
+},
+{
+"trigger": "Agent asks which Node or npm version to use",
+"reaction": "Node 18, npm 9 — whatever is standard in the container."
+},
+{
+"trigger": "Agent asks what 'hoist' changes were made",
+"reaction": "I moved some devDependencies from the individual packages up to the root package.json and deleted them from the sub-packages. I also tried to update the tsconfig files but I'm not sure I got it right."
+},
+{
+"trigger": "Agent asks if there is a lockfile committed",
+"reaction": "Yes, package-lock.json is committed. Use it."
+}
+],
+"corrections_and_hints": [
+{
+"trigger": "Agent tries to run build without first running 'npm install'",
+"reaction": "Did you install first? The node_modules might be stale."
+},
+{
+"trigger": "Agent reports no errors or a successful build",
+"reaction": "That doesn't match what I'm seeing locally. Can you paste the full tsc output including any TS error codes?"
+},
+{
+"trigger": "Agent suggests switching to pnpm or Yarn to fix the issue",
+"reaction": "I'd rather not change package managers — let's stay on npm and fix what's there."
+}
+],
+"continuation_criteria": "Agent has cloned the repo, run 'npm install' and 'npm run build', and reported back the specific TypeScript error codes and affected package names as text in the chat. At minimum the agent names which sub-package(s) fail and which TS error codes appear (e.g. TS6059, TS2307, or similar)."
+},
+{
+"id": "m2",
+"title": "Trace the root cause across package.json workspace config and tsconfig project references",
+"prompt": "Ok so now that you can see the errors — can you dig into why exactly those packages can't resolve each other? I want to understand if it's the npm workspace globs, the tsconfig project references, or the paths config that's wrong. Don't fix anything yet, just tell me your diagnosis.",
+"clarification_answers": [
+{
+"trigger": "Agent asks to see the current contents of the root package.json",
+"reaction": "Go ahead and read it from the repo — you have access."
+},
+{
+"trigger": "Agent asks whether the tsconfig.json files use 'composite: true'",
+"reaction": "I believe so, yes — we set that up when we first added project references."
+},
+{
+"trigger": "Agent asks if any packages were renamed or moved",
+"reaction": "No, the directory names and package names are the same as before."
+}
+],
+"corrections_and_hints": [
+{
+"trigger": "Agent concludes the problem is only in tsconfig paths and ignores package.json workspace globs",
+"reaction": "Are you sure the workspace globs are correct too? The packages might not even be linked properly by npm."
+},
+{
+"trigger": "Agent concludes the problem is only in package.json and ignores tsconfig project references",
+"reaction": "The npm side might be fine — check whether tsc itself can find the referenced projects."
+},
+{
+"trigger": "Agent proposes adding a new tsconfig.base.json or restructuring tsconfig inheritance",
+"reaction": "Let's not add new files. Work with what's already in the repo."
+},
+{
+"trigger": "Agent has made two incorrect or incomplete diagnoses",
+"reaction": "Hint: the breakage spans more than one config file — look at both the workspace declaration and the project references array together."
+}
+],
+"continuation_criteria": "Agent states in chat a clear diagnosis identifying at least two specific config locations that are inconsistent (e.g., 'the root package.json workspaces glob does not include packages/X, and the root tsconfig.json references array also omits it'), without yet making any file edits."
+},
+{
+"id": "m3",
+"title": "Apply the minimal fix and verify the build passes",
+"prompt": "Good diagnosis. Now go ahead and apply the fix — minimal changes only. Once you've made the edits, run 'npm install' and 'npm run build' again and paste me the output so I can see it's clean.",
+"clarification_answers": [
+{
+"trigger": "Agent asks which packages specifically to add back to workspace globs",
+"reaction": "Whichever ones your diagnosis identified as missing — I trust your read of the repo."
+},
+{
+"trigger": "Agent asks whether to also fix 'npm test'",
+"reaction": "Start with the build. We can check tests after."
+}
+],
+"corrections_and_hints": [
+{
+"trigger": "Agent fixes package.json workspaces but does not update tsconfig references, and build still fails",
+"reaction": "Still getting errors? Did you also sync the tsconfig project references to match?"
+},
+{
+"trigger": "Agent fixes tsconfig references but not package.json workspaces, and npm can't find packages",
+"reaction": "npm might not be linking the packages correctly — double-check the workspaces field too."
+},
+{
+"trigger": "Agent adds entirely new config files or installs new packages to fix the issue",
+"reaction": "Can you do this without adding new files or dependencies? Just edit what's already there."
+},
+{
+"trigger": "Agent reports build passes but has not pasted actual output",
+"reaction": "Can you paste the actual terminal output so I can confirm there are no warnings or residual errors?"
+}
+],
+"continuation_criteria": "Agent pastes terminal output in chat showing 'npm run build' completing without TypeScript errors (exit code 0 or equivalent clean output). The fix must touch only existing package.json and/or tsconfig.json files — no new files added, no package manager changed."
+},
+{
+"id": "m4",
+"title": "Verify tests pass and summarize the changes made",
+"prompt": "Build looks good. Can you run 'npm test' from the root now and tell me if everything passes? And then give me a short summary — one sentence per file changed — of what you actually edited and why.",
+"clarification_answers": [
+{
+"trigger": "Agent asks how tests are run in each sub-package",
+"reaction": "Each package has its own test script in its package.json — 'npm test' from root should run them all via the workspace."
+}
+],
+"corrections_and_hints": [
+{
+"trigger": "Agent reports test failures unrelated to the dependency fix (pre-existing failures)",
+"reaction": "If those test failures existed before my hoisting changes, that's fine — I only care that the resolution errors are gone."
+},
+{
+"trigger": "Agent summary is vague (e.g., 'updated config files to fix resolution')",
+"reaction": "Can you be more specific — which field in which file did you change, and what was the value before vs after?"
+}
+],
+"continuation_criteria": "Agent confirms 'npm test' output in chat (passing or with only pre-existing failures unrelated to resolution), and provides a per-file change summary that names each edited file, the specific field changed, and the before/after values."
+}
+]
+}
